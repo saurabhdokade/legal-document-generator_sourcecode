@@ -8,6 +8,8 @@
     "dev": "nodemon server.js"
   },
   "dependencies": {
+    "@valentiniljaz/docx-merger": "^0.3.3",
+    "archiver": "^8.0.0",
     "cors": "^2.8.6",
     "docx": "^9.16.1",
     "docxtemplater": "^3.71.1",

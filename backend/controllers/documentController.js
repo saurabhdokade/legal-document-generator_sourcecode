@@ -3,16 +3,21 @@ const path = require("path");
 const PDFDocument = require("pdfkit");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
-const db = require("../config/db");
+const DocxMerger = require("@valentiniljaz/docx-merger");
 
-const TEMPLATE_FILES = {
-  declaration: "declaration.docx",
-  egm: "egm_notice.docx"
-};
+const TEMPLATE_DIR = path.join(__dirname, "..", "templates");
 
-// ------------------------------------
+const TEMPLATE_FILES = [
+  "declaration.docx",
+  "egm_notice.docx",
+  "bod_resolution_name_change.docx",
+  "moa.docx"
+];
+
+// --------------------------------------
 // FORMAT DATE
-// ------------------------------------
+// --------------------------------------
+
 function formatDate(value) {
   if (!value) return "";
 
@@ -20,520 +25,533 @@ function formatDate(value) {
 
   if (Number.isNaN(date.getTime())) return value;
 
-  const day = date.getDate();
-
-  const suffix =
-    day % 10 === 1 && day !== 11 ? "st" :
-    day % 10 === 2 && day !== 12 ? "nd" :
-    day % 10 === 3 && day !== 13 ? "rd" : "th";
-
-  const month = date.toLocaleString("en-IN", {
-    month: "long"
-  });
-
-  return `${day}${suffix} ${month}, ${date.getFullYear()}`;
-}
-
-// ------------------------------------
-// GENERATE PDF
-// ------------------------------------
-function generatePDF(data, documentType) {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: "A4",
-      margins: {
-        top: 65,
-        bottom: 65,
-        left: 65,
-        right: 65
-      },
-      bufferPages: true
-    });
-
-    const chunks = [];
-
-    doc.on("data", chunk => chunks.push(chunk));
-    doc.on("error", reject);
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-
-    const width =
-      doc.page.width -
-      doc.page.margins.left -
-      doc.page.margins.right;
-
-    function center(text, size = 11, bold = false) {
-      doc
-        .font(bold ? "Helvetica-Bold" : "Helvetica")
-        .fontSize(size)
-        .text(String(text || ""), {
-          width,
-          align: "center",
-          lineGap: 4
-        });
-
-      doc.moveDown(0.5);
-    }
-
-    function heading(text, size = 14) {
-      doc.moveDown(0.6);
-
-      doc
-        .font("Helvetica-Bold")
-        .fontSize(size)
-        .text(text, {
-          width,
-          align: "center"
-        });
-
-      doc.moveDown(0.7);
-    }
-
-    function section(text) {
-      doc.moveDown(0.5);
-
-      doc
-        .font("Helvetica-Bold")
-        .fontSize(12)
-        .text(text, {
-          width,
-          align: "center",
-          underline: true
-        });
-
-      doc.moveDown(0.6);
-    }
-
-    function companyDetails() {
-      center(data.companyName, 13, true);
-      center(`CIN: ${data.cin}`);
-      center(`Registered Office: ${data.registeredOffice}`);
-    }
-
-    function directorDetails() {
-      center(data.directorName, 12, true);
-      center(`DIN: ${data.din}`);
-    }
-
-    if (documentType === "declaration") {
-      heading("DECLARATION", 18);
-
-      companyDetails();
-
-      section("DECLARATION");
-
-      center(
-        "I hereby declare that the information and particulars provided " +
-        "in this document are true and correct to the best of my knowledge."
-      );
-
-      section("VERIFICATION");
-
-      center(
-        "I hereby verify that the contents of this declaration are true " +
-        "and correct to the best of my knowledge and belief."
-      );
-
-      center(`Date: ${data.date}`);
-      center(`Place: ${data.place}`);
-
-      doc.moveDown(2);
-
-      directorDetails();
-      center("____________________________");
-      center("Signature of Director", 11, true);
-
-    } else {
-      heading("NOTICE OF EXTRAORDINARY GENERAL MEETING", 16);
-
-      companyDetails();
-
-      section("NOTICE");
-
-      center(`Notice Date: ${data.noticeDate}`);
-
-      center(
-        `Notice is hereby given that an Extraordinary General Meeting ` +
-        `of ${data.companyName} will be held on ${data.meetingDate} ` +
-        `at ${data.meetingTime} at ${data.meetingPlace}.`
-      );
-
-      section("SPECIAL BUSINESS");
-
-      center(
-        "To consider and, if thought fit, to pass the proposed resolution " +
-        "regarding the change of the company's name."
-      );
-
-      section("PROPOSED COMPANY NAME");
-
-      center(`Current Name: ${data.companyName}`, 11, true);
-      center(`Proposed New Name: ${data.proposedCompanyName}`, 11, true);
-
-      section("RESOLUTION");
-
-      center(
-        `To consider and approve the proposal for changing the name ` +
-        `from ${data.companyName} to ${data.proposedCompanyName}, ` +
-        `subject to applicable approvals.`
-      );
-
-      section("NOTES");
-
-      center(
-        "Members are requested to attend the meeting at the date, time " +
-        "and place mentioned in this notice."
-      );
-
-      section("EXPLANATORY STATEMENT");
-
-      center(
-        `The proposed change of name from ${data.companyName} to ` +
-        `${data.proposedCompanyName} is placed before the members ` +
-        `for their consideration and approval.`
-      );
-
-      center(`Date: ${data.noticeDate}`);
-
-      doc.moveDown(1);
-
-      directorDetails();
-      center("____________________________");
-      center("Signature of Director", 11, true);
-    }
-
-    const range = doc.bufferedPageRange();
-
-    for (let i = 0; i < range.count; i++) {
-      doc.switchToPage(range.start + i);
-
-      doc
-        .font("Helvetica")
-        .fontSize(9)
-        .text(
-          `Page ${i + 1}`,
-          doc.page.margins.left,
-          doc.page.height - 40,
-          {
-            width,
-            align: "center"
-          }
-        );
-    }
-
-    doc.end();
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric"
   });
 }
 
-// ------------------------------------
-// DATABASE HEALTH CHECK
-// ------------------------------------
-async function healthCheck(req, res) {
-  try {
-    await db.query("SELECT 1");
+// --------------------------------------
+// VALIDATE FORM DATA
+// --------------------------------------
 
-    return res.json({
-      success: true,
-      message: "Database connected successfully"
-    });
+function validateData(data) {
+  const requiredFields = [
+    "oldCompanyName",
+    "newCompanyName",
+    "cin",
+    "registeredOffice",
+    "directorName",
+    "din",
+    "date",
+    "place",
+    "noticeDate",
+    "meetingDate",
+    "meetingTime",
+    "meetingPlace"
+  ];
 
-  } catch (error) {
-    console.error("Database error:", error);
+  const missingFields = requiredFields.filter(
+    (field) => !String(data[field] || "").trim()
+  );
 
-    return res.status(500).json({
-      success: false,
-      message: "Database connection failed",
-      error: error.message
-    });
+  if (missingFields.length) {
+    return {
+      valid: false,
+      message: "Please fill all required fields.",
+      missingFields
+    };
+  }
+
+  if (
+    data.oldCompanyName.trim().toLowerCase() ===
+    data.newCompanyName.trim().toLowerCase()
+  ) {
+    return {
+      valid: false,
+      message: "New company name must be different from existing company name."
+    };
+  }
+
+  if (!/^[A-Z0-9]{21}$/.test(data.cin.trim().toUpperCase())) {
+    return {
+      valid: false,
+      message: "CIN must contain exactly 21 alphanumeric characters."
+    };
+  }
+
+  if (!/^\d{8}$/.test(data.din.trim())) {
+    return {
+      valid: false,
+      message: "DIN must contain exactly 8 digits."
+    };
+  }
+
+  return { valid: true };
+}
+
+// --------------------------------------
+// CHECK WORD TEMPLATES
+// --------------------------------------
+
+function checkTemplates() {
+  const problems = [];
+
+  for (const file of TEMPLATE_FILES) {
+    const filePath = path.join(TEMPLATE_DIR, file);
+
+    if (!fs.existsSync(filePath)) {
+      problems.push(`${file} is missing`);
+      continue;
+    }
+
+    if (fs.statSync(filePath).size === 0) {
+      problems.push(`${file} is empty (0 bytes)`);
+    }
+  }
+
+  if (problems.length) {
+    throw new Error(problems.join("; "));
   }
 }
 
-// ------------------------------------
-// GENERATE DOCUMENT
-// ------------------------------------
-async function generateDocument(req, res) {
-  let connection = null;
+// --------------------------------------
+// PREPARE TEMPLATE DATA
+// --------------------------------------
 
-  try {
-    const {
-      documentType,
-      outputFormat,
-      companyName,
-      cin,
-      registeredOffice,
-      directorName,
-      din,
-      date,
-      place,
-      proposedCompanyName,
-      meetingDate,
-      meetingTime,
-      meetingPlace,
-      noticeDate
-    } = req.body || {};
+function prepareDocumentData(data) {
+  const oldName = data.oldCompanyName.trim();
+  const newName = data.newCompanyName.trim();
+  const director = data.directorName.trim();
 
-    // 1. VALIDATE DOCUMENT TYPE
-    if (!["declaration", "egm"].includes(documentType)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid document type."
-      });
+  return {
+    oldCompanyName: oldName,
+    currentCompanyName: oldName,
+    existingCompanyName: oldName,
+
+    newCompanyName: newName,
+    proposedCompanyName: newName,
+
+    cin: data.cin.trim().toUpperCase(),
+
+    registeredOffice: data.registeredOffice.trim(),
+    address: data.registeredOffice.trim(),
+
+    directorName: director,
+    director,
+    din: data.din.trim(),
+
+    date: formatDate(data.date),
+    place: data.place.trim(),
+
+    noticeDate: formatDate(data.noticeDate),
+    meetingDate: formatDate(data.meetingDate),
+    meetingTime: data.meetingTime,
+    meetingPlace: data.meetingPlace.trim(),
+
+    rawDate: data.date,
+    rawNoticeDate: data.noticeDate,
+    rawMeetingDate: data.meetingDate
+  };
+}
+
+// --------------------------------------
+// GENERATE ONE WORD DOCUMENT
+// --------------------------------------
+
+function generateWordDocument(templateName, documentData) {
+  const templatePath = path.join(TEMPLATE_DIR, templateName);
+
+  const content = fs.readFileSync(templatePath);
+  const zip = new PizZip(content);
+
+  const doc = new Docxtemplater(zip, {
+    paragraphLoop: true,
+    linebreaks: true,
+    delimiters: {
+      start: "{{",
+      end: "}}"
     }
+  });
 
-    // 2. VALIDATE OUTPUT FORMAT
+  doc.render(documentData);
+
+  return doc.getZip().generate({
+    type: "nodebuffer",
+    compression: "DEFLATE"
+  });
+}
+
+// --------------------------------------
+// MERGE FOUR WORD DOCUMENTS
+// --------------------------------------
+
+async function mergeWordDocuments(documentBuffers) {
+  const binaryFiles = documentBuffers.map((buffer) =>
+    buffer.toString("binary")
+  );
+
+  const merger = new DocxMerger();
+
+  await merger.initialize(
+    { pageBreak: true },
+    binaryFiles
+  );
+
+  const result = await merger.save("nodebuffer");
+
+  return Buffer.isBuffer(result)
+    ? result
+    : Buffer.from(result);
+}
+
+// --------------------------------------
+// PDF HELPER: ADD HEADING
+// --------------------------------------
+
+function addHeading(doc, heading) {
+  doc.moveDown(1);
+
+  doc
+    .font("Helvetica-Bold")
+    .fontSize(17)
+    .fillColor("#172554")
+    .text(heading, {
+      align: "center"
+    });
+
+  doc.moveDown(1);
+
+  doc
+    .strokeColor("#94A3B8")
+    .lineWidth(1)
+    .moveTo(55, doc.y)
+    .lineTo(540, doc.y)
+    .stroke();
+
+  doc.moveDown(1);
+}
+
+// --------------------------------------
+// PDF HELPER: ADD PARAGRAPH
+// --------------------------------------
+
+function addParagraph(doc, text) {
+  doc
+    .font("Helvetica")
+    .fontSize(10)
+    .fillColor("#222222")
+    .text(String(text || ""), {
+      align: "justify",
+      lineGap: 4,
+      paragraphGap: 7
+    });
+
+  doc.moveDown(0.5);
+}
+
+// --------------------------------------
+// PDF HELPER: ADD FIELD
+// --------------------------------------
+
+function addField(doc, label, value) {
+  doc
+    .font("Helvetica-Bold")
+    .fontSize(10)
+    .fillColor("#222222")
+    .text(`${label}: `, {
+      continued: true
+    });
+
+  doc
+    .font("Helvetica")
+    .fontSize(10)
+    .fillColor("#222222")
+    .text(String(value || ""));
+
+  doc.moveDown(0.5);
+}
+
+// --------------------------------------
+// CREATE COMBINED PDF USING PDFKIT
+// --------------------------------------
+
+function generateCombinedPDF(data) {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: "A4",
+        margins: {
+          top: 55,
+          bottom: 60,
+          left: 55,
+          right: 55
+        },
+        bufferPages: true,
+        autoFirstPage: true
+      });
+
+      const chunks = [];
+
+      doc.on("data", (chunk) => chunks.push(chunk));
+
+      doc.on("error", reject);
+
+      doc.on("end", () => {
+        resolve(Buffer.concat(chunks));
+      });
+
+      // --------------------------------
+      // PAGE FOOTER
+      // --------------------------------
+
+      function addFooter() {
+        const range = doc.bufferedPageRange();
+
+        for (let i = range.start; i < range.start + range.count; i++) {
+          doc.switchToPage(i);
+
+          const footerY = doc.page.height - 40;
+          
+
+          doc
+            .font("Helvetica")
+            .fontSize(8)
+            .fillColor("#64748B")
+            .text(
+              `Company Name Change | Page ${i + 1}`,
+              55,
+              footerY,
+              {
+                align: "center",
+                width: doc.page.width - 110
+              }
+            );
+        }
+      }
+
+      // =================================
+      // DOCUMENT 1: DECLARATION
+      // =================================
+
+      addHeading(doc, "DECLARATION");
+
+      addParagraph(
+        doc,
+        "Declaration regarding the proposed change of company name."
+      );
+
+      addParagraph(
+        doc,
+        `I, ${data.directorName}, Director of ${data.oldCompanyName}, bearing DIN ${data.din}, hereby provide the following company details and declaration information.`
+      );
+
+      addField(doc, "Existing Company Name", data.oldCompanyName);
+      addField(doc, "Proposed Company Name", data.newCompanyName);
+      addField(doc, "CIN", data.cin);
+      addField(doc, "Registered Office", data.registeredOffice);
+      addField(doc, "Director Name", data.directorName);
+      addField(doc, "DIN", data.din);
+      addField(doc, "Date", data.date);
+      addField(doc, "Place", data.place);
+
+      addParagraph(
+        doc,
+        "I hereby declare that the information provided above is true and correct to the best of my knowledge."
+      );
+
+      addParagraph(doc, "Signature of Director: __________________________");
+
+      // =================================
+      // DOCUMENT 2: EGM NOTICE
+      // =================================
+
+      doc.addPage();
+
+      addHeading(doc, "NOTICE OF EXTRAORDINARY GENERAL MEETING");
+
+      addParagraph(
+        doc,
+        `Notice is hereby given that an Extraordinary General Meeting of the members of ${data.oldCompanyName} will be held on the following date, time and place.`
+      );
+
+      addField(doc, "Company Name", data.oldCompanyName);
+      addField(doc, "CIN", data.cin);
+      addField(doc, "Notice Date", data.noticeDate);
+      addField(doc, "Meeting Date", data.meetingDate);
+      addField(doc, "Meeting Time", data.meetingTime);
+      addField(doc, "Meeting Place", data.meetingPlace);
+
+      addParagraph(
+        doc,
+        "SPECIAL BUSINESS"
+      );
+
+      addParagraph(
+        doc,
+        `To consider and, if thought fit, approve the proposal to change the name of the company from ${data.oldCompanyName} to ${data.newCompanyName}, subject to applicable approvals.`
+      );
+
+      addParagraph(
+        doc,
+        "By Order of the Board"
+      );
+
+      addField(doc, "Director", data.directorName);
+      addField(doc, "DIN", data.din);
+      addField(doc, "Place", data.place);
+      addField(doc, "Date", data.noticeDate);
+
+      // =================================
+      // DOCUMENT 3: BOD RESOLUTION
+      // =================================
+
+      doc.addPage();
+
+      addHeading(doc, "BOARD OF DIRECTORS RESOLUTION");
+
+      addParagraph(
+        doc,
+        `Certified true copy of the resolution passed at the meeting of the Board of Directors of ${data.oldCompanyName}.`
+      );
+
+      addField(doc, "Company Name", data.oldCompanyName);
+      addField(doc, "CIN", data.cin);
+      addField(doc, "Registered Office", data.registeredOffice);
+      addField(doc, "Meeting Date", data.meetingDate);
+      addField(doc, "Meeting Time", data.meetingTime);
+      addField(doc, "Meeting Place", data.meetingPlace);
+
+      addParagraph(
+        doc,
+        `RESOLVED THAT, subject to the approval of the members and other applicable authorities, the name of the company be changed from ${data.oldCompanyName} to ${data.newCompanyName}.`
+      );
+
+      addParagraph(
+        doc,
+        "RESOLVED FURTHER THAT the directors of the company be and are hereby authorised to take necessary steps, make applications and complete the required statutory formalities."
+      );
+
+      addField(doc, "Director Name", data.directorName);
+      addField(doc, "DIN", data.din);
+      addField(doc, "Date", data.date);
+      addField(doc, "Place", data.place);
+
+      // =================================
+      // DOCUMENT 4: MOA
+      // =================================
+
+      doc.addPage();
+
+      addHeading(doc, "MEMORANDUM OF ASSOCIATION");
+
+      addParagraph(
+        doc,
+        `MEMORANDUM OF ASSOCIATION OF ${data.newCompanyName}`
+      );
+
+      addField(doc, "Existing Company Name", data.oldCompanyName);
+      addField(doc, "Proposed Company Name", data.newCompanyName);
+      addField(doc, "CIN", data.cin);
+      addField(doc, "Registered Office", data.registeredOffice);
+
+      addParagraph(
+        doc,
+        `The name of the company is ${data.newCompanyName}.`
+      );
+
+      addParagraph(
+        doc,
+        "The registered office of the company shall be situated in the State or Union Territory as applicable, subject to the provisions of the Companies Act and the approved constitutional documents."
+      );
+
+      addParagraph(
+        doc,
+        "All other clauses of the Memorandum of Association shall remain subject to the original approved Memorandum and applicable law."
+      );
+
+      addField(doc, "Director Name", data.directorName);
+      addField(doc, "DIN", data.din);
+      addField(doc, "Date", data.date);
+      addField(doc, "Place", data.place);
+
+      // Add page numbers and footer
+      addFooter();
+
+      doc.end();
+
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+// --------------------------------------
+// MAIN API CONTROLLER
+// --------------------------------------
+
+exports.generateCompanyNameChangeDocuments = async (req, res) => {
+  try {
+    const data = req.body || {};
+
+    const outputFormat = String(
+      data.outputFormat || req.query.outputFormat || "docx"
+    ).toLowerCase();
+
     if (!["docx", "pdf"].includes(outputFormat)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid output format."
+        message: "outputFormat must be docx or pdf."
       });
     }
 
-    // 3. VALIDATE REQUIRED FIELDS
-    const requiredFields = [
-      "companyName",
-      "cin",
-      "registeredOffice",
-      "directorName",
-      "din"
-    ];
+    const validation = validateData(data);
 
-    if (documentType === "declaration") {
-      requiredFields.push("date", "place");
-    } else {
-      requiredFields.push(
-        "proposedCompanyName",
-        "meetingDate",
-        "meetingTime",
-        "meetingPlace",
-        "noticeDate"
-      );
-    }
-
-    const missingFields = requiredFields.filter(field => {
-      const value = req.body[field];
-
-      return (
-        value === undefined ||
-        value === null ||
-        !String(value).trim()
-      );
-    });
-
-    if (missingFields.length > 0) {
+    if (!validation.valid) {
       return res.status(400).json({
         success: false,
-        message: "Please fill all required fields.",
-        missingFields
+        message: validation.message,
+        missingFields: validation.missingFields || []
       });
     }
 
-    // 4. PREPARE DATA
-    const data = {
-      companyName: companyName.trim(),
-      currentCompanyName: companyName.trim(),
-      cin: cin.trim().toUpperCase(),
-      registeredOffice: registeredOffice.trim(),
-      directorName: directorName.trim(),
-      din: din.trim().toUpperCase(),
-      date: formatDate(date),
-      place: (place || "").trim(),
-      proposedCompanyName: (proposedCompanyName || "").trim(),
-      meetingDate: formatDate(meetingDate),
-      meetingTime: (meetingTime || "").trim(),
-      meetingPlace: (meetingPlace || "").trim(),
-      noticeDate: formatDate(noticeDate)
-    };
-
-    // 5. START DATABASE TRANSACTION
-    connection = await db.getConnection();
-
-    await connection.beginTransaction();
-
-    // ------------------------------------
-    // 6. CHECK DUPLICATE COMPANY BY CIN
-    // ------------------------------------
-    const [companies] = await connection.query(
-      `SELECT id
-       FROM companies
-       WHERE cin = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [data.cin]
-    );
-
-    if (companies.length > 0) {
-      await connection.rollback();
-      connection.release();
-      connection = null;
-
-      return res.status(409).json({
-        success: false,
-        message: "Company or Director already exists.",
-        duplicateType: "company",
-        field: "cin"
-      });
-    }
-
-    // ------------------------------------
-    // 7. CHECK DUPLICATE DIRECTOR BY DIN
-    // ------------------------------------
-    const [directors] = await connection.query(
-      `SELECT id
-       FROM directors
-       WHERE din = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [data.din]
-    );
-
-    if (directors.length > 0) {
-      await connection.rollback();
-      connection.release();
-      connection = null;
-
-      return res.status(409).json({
-        success: false,
-        message: "Company or Director already exists.",
-        duplicateType: "director",
-        field: "din"
-      });
-    }
-
-    // ------------------------------------
-    // 8. INSERT NEW COMPANY
-    // ------------------------------------
-    const [companyResult] = await connection.query(
-      `INSERT INTO companies
-       (company_name, cin, registered_office)
-       VALUES (?, ?, ?)`,
-      [
-        data.companyName,
-        data.cin,
-        data.registeredOffice
-      ]
-    );
-
-    const companyId = companyResult.insertId;
-
-    // ------------------------------------
-    // 9. INSERT NEW DIRECTOR
-    // ------------------------------------
-    await connection.query(
-      `INSERT INTO directors
-       (company_id, director_name, din)
-       VALUES (?, ?, ?)`,
-      [
-        companyId,
-        data.directorName,
-        data.din
-      ]
-    );
-
-    // ------------------------------------
-    // 10. GENERATE PDF OR WORD
-    // ------------------------------------
     let fileBuffer;
-    let filename;
     let contentType;
+    let extension;
 
-    if (outputFormat === "pdf") {
-      fileBuffer = await generatePDF(data, documentType);
+    if (outputFormat === "docx") {
+      // Check and generate original Word templates
+      checkTemplates();
 
-      filename =
-        documentType === "declaration"
-          ? "Declaration.pdf"
-          : "EGM_Notice.pdf";
+      const documentData = prepareDocumentData(data);
 
-      contentType = "application/pdf";
-
-    } else {
-      const templatePath = path.join(
-        __dirname,
-        "../templates",
-        TEMPLATE_FILES[documentType]
+      const documentBuffers = TEMPLATE_FILES.map((templateName) =>
+        generateWordDocument(templateName, documentData)
       );
 
-      if (!fs.existsSync(templatePath)) {
-        throw new Error(
-          `Word template not found: ${TEMPLATE_FILES[documentType]}`
-        );
-      }
-
-      const content = fs.readFileSync(templatePath);
-
-      if (!content.length) {
-        throw new Error("Word template is empty.");
-      }
-
-      const zip = new PizZip(content);
-
-      const doc = new Docxtemplater(zip, {
-        delimiters: {
-          start: "{{",
-          end: "}}"
-        },
-        paragraphLoop: true,
-        linebreaks: true
-      });
-
-      doc.render(data);
-
-      fileBuffer = doc.getZip().generate({
-        type: "nodebuffer",
-        compression: "DEFLATE"
-      });
-
-      filename =
-        documentType === "declaration"
-          ? "Declaration.docx"
-          : "EGM_Notice.docx";
+      fileBuffer = await mergeWordDocuments(documentBuffers);
 
       contentType =
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+      extension = "docx";
+
+    } else {
+      // Generate one PDF directly using PDFKit
+      fileBuffer = await generateCombinedPDF(data);
+
+      contentType = "application/pdf";
+      extension = "pdf";
     }
 
-    if (!fileBuffer || fileBuffer.length === 0) {
-      throw new Error("Generated document is empty.");
-    }
+    const fileName = `Company_Name_Change_Complete.${extension}`;
 
-    // ------------------------------------
-    // 11. SAVE DOCUMENT HISTORY
-    // ------------------------------------
-    // Date is not used for duplicate checking.
-    // Every successful generation gets a history row.
-
-    await connection.query(
-      `INSERT INTO generated_documents
-       (
-         company_id,
-         document_type,
-         meeting_date,
-         created_by_director_din
-       )
-       VALUES (?, ?, ?, ?)`,
-      [
-        companyId,
-        documentType,
-        documentType === "egm" ? meetingDate : null,
-        data.din
-      ]
-    );
-
-    // ------------------------------------
-    // 12. COMMIT TRANSACTION
-    // ------------------------------------
-    await connection.commit();
-
-    connection.release();
-    connection = null;
-
-    // ------------------------------------
-    // 13. DOWNLOAD FILE
-    // ------------------------------------
     res.setHeader("Content-Type", contentType);
 
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${filename}"`
+      `attachment; filename="${fileName}"`
     );
 
     res.setHeader("Content-Length", fileBuffer.length);
@@ -541,35 +559,12 @@ async function generateDocument(req, res) {
     return res.send(fileBuffer);
 
   } catch (error) {
-    if (connection) {
-      try {
-        await connection.rollback();
-      } catch (rollbackError) {
-        console.error("Rollback error:", rollbackError);
-      }
-
-      connection.release();
-      connection = null;
-    }
-
     console.error("Document generation error:", error);
-
-    if (error.code === "ER_DUP_ENTRY") {
-      return res.status(409).json({
-        success: false,
-        message: "Company or Director already exists."
-      });
-    }
 
     return res.status(500).json({
       success: false,
-      message: "Document generation failed.",
+      message: "Could not generate the company name change document.",
       error: error.message
     });
   }
-}
-
-module.exports = {
-  generateDocument,
-  healthCheck
 };

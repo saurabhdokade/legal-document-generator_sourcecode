@@ -1,269 +1,348 @@
-
-
 import React, { useState } from "react";
 import "./App.css";
 
 const API_URL =
   process.env.REACT_APP_API_URL || "http://localhost:5000";
 
+const GENERATE_URL =
+  `${API_URL}/api/documents/generate-company-name-change`;
+
 const initialForm = {
-  documentType: "declaration",
-  companyName: "",
+  oldCompanyName: "",
+  newCompanyName: "",
   cin: "",
   registeredOffice: "",
   directorName: "",
   din: "",
   date: "",
   place: "",
-  proposedCompanyName: "",
+  noticeDate: "",
   meetingDate: "",
   meetingTime: "",
-  meetingPlace: "",
-  noticeDate: ""
+  meetingPlace: ""
 };
 
-function Field({ label, name, value, onChange, type = "text" }) {
+function Field({
+  label,
+  name,
+  value,
+  onChange,
+  type = "text",
+  placeholder = "",
+  maxLength
+}) {
   return (
-    <label className="field">
-      <span>{label} *</span>
+    <div className="field">
+      <label htmlFor={name}>
+        {label} <span className="required">*</span>
+      </label>
+
       <input
+        id={name}
+        name={name}
         type={type}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        required
+      />
+    </div>
+  );
+}
+
+function TextAreaField({
+  label,
+  name,
+  value,
+  onChange,
+  placeholder = ""
+}) {
+  return (
+    <div className="field full-width">
+      <label htmlFor={name}>
+        {label} <span className="required">*</span>
+      </label>
+
+      <textarea
+        id={name}
         name={name}
         value={value}
         onChange={onChange}
+        placeholder={placeholder}
+        rows="3"
         required
       />
-    </label>
+    </div>
   );
 }
 
 export default function App() {
   const [form, setForm] = useState(initialForm);
-  const [loading, setLoading] = useState(false);
+  const [loadingFormat, setLoadingFormat] = useState("");
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("");
 
-  const isDeclaration = form.documentType === "declaration";
-
-  function update(event) {
+  function handleChange(event) {
     const { name, value } = event.target;
 
-    setForm((prev) => ({
-      ...prev,
-      [name]: value
+    let updatedValue = value;
+
+    if (name === "cin") {
+      updatedValue = value.toUpperCase();
+    }
+
+    if (name === "din") {
+      updatedValue = value.replace(/\D/g, "").slice(0, 8);
+    }
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: updatedValue
     }));
 
     setMessage("");
+    setMessageType("");
   }
 
-  async function generateDocument(format) {
-    if (loading) return;
+  function validateForm() {
+    const requiredFields = Object.keys(initialForm);
 
-    const requiredFields = [
-      "companyName",
-      "cin",
-      "registeredOffice",
-      "directorName",
-      "din",
-      ...(isDeclaration
-        ? ["date", "place"]
-        : [
-            "proposedCompanyName",
-            "meetingDate",
-            "meetingTime",
-            "meetingPlace",
-            "noticeDate"
-          ])
-    ];
-
-    const missing = requiredFields.filter(
+    const missingFields = requiredFields.filter(
       (field) => !String(form[field] || "").trim()
     );
 
-    if (missing.length > 0) {
-      setMessage(
-        "Please fill all required fields: " + missing.join(", ")
-      );
+    if (missingFields.length) {
+      return "Please fill all required fields: " +
+        missingFields.join(", ");
+    }
+
+    if (
+      form.oldCompanyName.trim().toLowerCase() ===
+      form.newCompanyName.trim().toLowerCase()
+    ) {
+      return "New company name must be different from existing company name.";
+    }
+
+    if (!/^[A-Z0-9]{21}$/.test(form.cin.trim().toUpperCase())) {
+      return "CIN must contain exactly 21 alphanumeric characters.";
+    }
+
+    if (!/^\d{8}$/.test(form.din.trim())) {
+      return "DIN must contain exactly 8 digits.";
+    }
+
+    return "";
+  }
+
+  async function generateDocuments(format) {
+    if (loadingFormat) return;
+
+    const validationError = validateForm();
+
+    if (validationError) {
+      setMessage(validationError);
       setMessageType("error");
       return;
     }
 
-    setLoading(true);
+    setLoadingFormat(format);
     setMessage("");
+    setMessageType("");
 
     try {
       const payload = {
         ...form,
+        oldCompanyName: form.oldCompanyName.trim(),
+        newCompanyName: form.newCompanyName.trim(),
+        cin: form.cin.trim().toUpperCase(),
+        registeredOffice: form.registeredOffice.trim(),
+        directorName: form.directorName.trim(),
+        din: form.din.trim(),
+        place: form.place.trim(),
+        meetingPlace: form.meetingPlace.trim(),
         outputFormat: format
       };
 
-      const response = await fetch(
-        `${API_URL}/api/documents/generate`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(payload)
-        }
-      );
+      const response = await fetch(GENERATE_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
 
       if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
+        const errorData = await response.json().catch(() => ({}));
 
         throw new Error(
-          error.message || error.error || "Document generation failed."
+          errorData.error ||
+          errorData.message ||
+          "Document generation failed."
         );
       }
 
       const blob = await response.blob();
 
       if (!blob.size) {
-        throw new Error("Generated file is empty.");
+        throw new Error("Generated document is empty.");
       }
-
-      const filename =
-        form.documentType === "declaration"
-          ? `Declaration.${format}`
-          : `EGM_Notice.${format}`;
 
       const fileURL = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
 
       link.href = fileURL;
-      link.download = filename;
+      link.download =
+        format === "pdf"
+          ? "Company_Name_Change_Complete.pdf"
+          : "Company_Name_Change_Complete.docx";
 
       document.body.appendChild(link);
       link.click();
       link.remove();
 
-      setTimeout(() => {
-        window.URL.revokeObjectURL(fileURL);
-      }, 1000);
+      window.URL.revokeObjectURL(fileURL);
 
-      setMessage(`${filename} downloaded successfully.`);
+      setMessage(
+        format === "pdf"
+          ? "All four documents have been combined into one PDF and downloaded successfully!"
+          : "All four documents have been combined into one Word file and downloaded successfully!"
+      );
+
       setMessageType("success");
 
     } catch (error) {
-      setMessage(error.message);
+      console.error("Document generation error:", error);
+      setMessage(error.message || "Something went wrong.");
       setMessageType("error");
 
     } finally {
-      setLoading(false);
+      setLoadingFormat("");
     }
   }
 
   function resetForm() {
-    setForm(initialForm);
+    if (loadingFormat) return;
+
+    setForm({ ...initialForm });
     setMessage("");
     setMessageType("");
   }
 
   return (
     <main className="container">
+
       <header className="header">
-        <p className="eyebrow">DOCUMENT AUTOMATION SYSTEM</p>
-        <h1>Legal Document Generator</h1>
-        <p>
-          Generate Declaration and EGM Notice documents in Word and PDF.
+        <div className="header-icon">📄</div>
+
+        <p className="eyebrow">
+          DOCUMENT AUTOMATION SYSTEM
+        </p>
+
+        <h1>Company Name Change</h1>
+
+        <p className="subtitle">
+          Generate all four legal documents in one Word file
+          or one PDF file.
         </p>
       </header>
 
       <section className="panel">
-        <h2>Document Settings</h2>
+        <form onSubmit={(event) => event.preventDefault()}>
 
-        <label className="field">
-          <span>Document Type *</span>
-          <select
-            name="documentType"
-            value={form.documentType}
-            onChange={update}
-          >
-            <option value="declaration">Declaration Document</option>
-            <option value="egm">EGM Notice Document</option>
-          </select>
-        </label>
-
-        <h2>
-          {isDeclaration ? "Company Details" : "Company Details"}
-        </h2>
-
-        <div className="grid">
-          <Field
-            label={isDeclaration ? "Company Name" : "Current Company Name"}
-            name="companyName"
-            value={form.companyName}
-            onChange={update}
-          />
-
-          <Field
-            label="CIN"
-            name="cin"
-            value={form.cin}
-            onChange={update}
-          />
-
-          <Field
-            label="Registered Office"
-            name="registeredOffice"
-            value={form.registeredOffice}
-            onChange={update}
-          />
-
-          <Field
-            label="Director Name"
-            name="directorName"
-            value={form.directorName}
-            onChange={update}
-          />
-
-          <Field
-            label="DIN"
-            name="din"
-            value={form.din}
-            onChange={update}
-          />
-        </div>
-
-        {isDeclaration ? (
-          <>
-            <h2>Declaration Details</h2>
-
-            <div className="grid">
-              <Field
-                label="Date"
-                name="date"
-                type="date"
-                value={form.date}
-                onChange={update}
-              />
-
-              <Field
-                label="Place"
-                name="place"
-                value={form.place}
-                onChange={update}
-              />
+          {/* COMPANY DETAILS */}
+          <section className="form-section">
+            <div className="section-heading">
+              <span>01</span>
+              <div>
+                <h2>Company Details</h2>
+                <p>Enter existing and proposed company information.</p>
+              </div>
             </div>
-          </>
-        ) : (
-          <>
-            <h2>EGM Details</h2>
 
-            <div className="grid">
+            <div className="form-grid">
+              <Field
+                label="Existing Company Name"
+                name="oldCompanyName"
+                value={form.oldCompanyName}
+                onChange={handleChange}
+                placeholder="Enter current company name"
+              />
+
               <Field
                 label="Proposed New Company Name"
-                name="proposedCompanyName"
-                value={form.proposedCompanyName}
-                onChange={update}
+                name="newCompanyName"
+                value={form.newCompanyName}
+                onChange={handleChange}
+                placeholder="Enter proposed company name"
               />
 
+              <Field
+                label="CIN"
+                name="cin"
+                value={form.cin}
+                onChange={handleChange}
+                placeholder="Enter 21-character CIN"
+                maxLength={21}
+              />
+
+              <TextAreaField
+                label="Registered Office Address"
+                name="registeredOffice"
+                value={form.registeredOffice}
+                onChange={handleChange}
+                placeholder="Enter complete registered office address"
+              />
+            </div>
+          </section>
+
+          {/* DIRECTOR DETAILS */}
+          <section className="form-section">
+            <div className="section-heading">
+              <span>02</span>
+              <div>
+                <h2>Director Details</h2>
+                <p>Enter director information.</p>
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <Field
+                label="Director Name"
+                name="directorName"
+                value={form.directorName}
+                onChange={handleChange}
+                placeholder="Enter director full name"
+              />
+
+              <Field
+                label="DIN"
+                name="din"
+                value={form.din}
+                onChange={handleChange}
+                placeholder="Enter 8-digit DIN"
+                maxLength={8}
+              />
+            </div>
+          </section>
+
+          {/* MEETING DETAILS */}
+          <section className="form-section">
+            <div className="section-heading">
+              <span>03</span>
+              <div>
+                <h2>Meeting Details</h2>
+                <p>Enter EGM meeting and notice information.</p>
+              </div>
+            </div>
+
+            <div className="form-grid">
               <Field
                 label="Meeting Date"
                 name="meetingDate"
                 type="date"
                 value={form.meetingDate}
-                onChange={update}
+                onChange={handleChange}
               />
 
               <Field
@@ -271,14 +350,15 @@ export default function App() {
                 name="meetingTime"
                 type="time"
                 value={form.meetingTime}
-                onChange={update}
+                onChange={handleChange}
               />
 
               <Field
                 label="Meeting Place"
                 name="meetingPlace"
                 value={form.meetingPlace}
-                onChange={update}
+                onChange={handleChange}
+                placeholder="Enter meeting location"
               />
 
               <Field
@@ -286,53 +366,117 @@ export default function App() {
                 name="noticeDate"
                 type="date"
                 value={form.noticeDate}
-                onChange={update}
+                onChange={handleChange}
               />
             </div>
-          </>
-        )}
+          </section>
 
-        <h2>Generate Document</h2>
+          {/* DECLARATION DETAILS */}
+          <section className="form-section">
+            <div className="section-heading">
+              <span>04</span>
+              <div>
+                <h2>Declaration & Signing Details</h2>
+                <p>Enter document date and signing place.</p>
+              </div>
+            </div>
 
-        <div className="actions">
-          <button
-            type="button"
-            className="word-btn"
-            disabled={loading}
-            onClick={() => generateDocument("docx")}
-          >
-            {loading ? "Generating..." : "📘 Download Word"}
-          </button>
+            <div className="form-grid">
+              <Field
+                label="Document Date"
+                name="date"
+                type="date"
+                value={form.date}
+                onChange={handleChange}
+              />
 
-          <button
-            type="button"
-            className="pdf-btn"
-            disabled={loading}
-            onClick={() => generateDocument("pdf")}
-          >
-            {loading ? "Generating..." : "📕 Download PDF"}
-          </button>
+              <Field
+                label="Place"
+                name="place"
+                value={form.place}
+                onChange={handleChange}
+                placeholder="Enter signing place"
+              />
+            </div>
+          </section>
 
-          <button
-            type="button"
-            className="reset-btn"
-            disabled={loading}
-            onClick={resetForm}
-          >
-            Reset
-          </button>
-        </div>
+          {/* MESSAGE */}
+          {message && (
+            <div
+              className={`message ${messageType}`}
+              role="alert"
+            >
+              <span>
+                {messageType === "success" ? "✓" : "!"}
+              </span>
+              {message}
+            </div>
+          )}
 
-        {message && (
-          <p className={`message ${messageType}`} role="status">
-            {message}
+          {/* DOWNLOAD BUTTONS */}
+          <div className="actions">
+
+            <button
+              type="button"
+              className="generate-btn"
+              onClick={() => generateDocuments("docx")}
+              disabled={Boolean(loadingFormat)}
+            >
+              {loadingFormat === "docx" ? (
+                <>
+                  <span className="spinner"></span>
+                  Generating Word...
+                </>
+              ) : (
+                <>
+                  <span>📄</span>
+                  Download Word
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="generate-btn pdf-btn"
+              onClick={() => generateDocuments("pdf")}
+              disabled={Boolean(loadingFormat)}
+            >
+              {loadingFormat === "pdf" ? (
+                <>
+                  <span className="spinner"></span>
+                  Generating PDF...
+                </>
+              ) : (
+                <>
+                  <span>📕</span>
+                  Download PDF
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="reset-btn"
+              onClick={resetForm}
+              disabled={Boolean(loadingFormat)}
+            >
+              Reset Form
+            </button>
+
+          </div>
+
+          <p className="download-note">
+            Declaration, EGM Notice, BOD Resolution and MOA
+            will be combined into one file. Choose Word or PDF.
           </p>
-        )}
+
+        </form>
       </section>
 
-      <footer>
-        Legal Document Generator | Word and PDF Download
+      <footer className="footer">
+        Legal Document Generator | Company Name Change Automation
       </footer>
+
     </main>
   );
 }
